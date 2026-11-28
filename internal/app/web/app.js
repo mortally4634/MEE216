@@ -2,63 +2,49 @@
 
 const $ = (id) => document.getElementById(id);
 const all = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+const on = (id, event, handler) => $(id).addEventListener(event, handler);
 
 /** Builds an element. Text is always added as text, never as markup. */
 function el(tag, props = {}, ...children) {
-  const node = document.createElement(tag);
-  for (const [key, value] of Object.entries(props)) {
-    if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
-    else if (key in node) node[key] = value;
-    else node.setAttribute(key, value);
-  }
-  node.append(...children.filter((c) => c !== null && c !== undefined && c !== false));
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children.filter(Boolean));
   return node;
 }
+const button = (label, onclick) => el("button", { type: "button", onclick }, label);
 
 const state = {
-  token: "",
-  info: { defaultDir: "", layers: [], version: "", os: "" },
-  view: "lock",
+  token: "", info: {}, view: "lock", jobId: "", lastDir: "",
   selections: { lock: [], unlock: [], verify: [], passwd: [] },
-  running: false,
-  preparing: false, // true while the form is being checked
-  cancelled: false,
-  jobId: "",
-  lastDir: "",
+  running: false, preparing: false, cancelled: false,
 };
 
-/* ---------- Talking to the program ---------- */
-
-class ApiError extends Error {}
+/* Talking to the program */
 
 function showGone(title, text) {
   if (title) $("gone-title").textContent = title;
   if (text) $("gone-text").textContent = text;
-  all("dialog[open]").filter((d) => d.id !== "recovery").forEach((d) => d.close());
   // A recovery key that is on screen must stay readable.
-  if (!$("recovery").open) $("gone").hidden = false;
+  if ($("recovery").open) return;
+  all("dialog[open]").forEach((d) => d.close());
+  all("body > :not(script)").forEach((n) => { n.hidden = n.id !== "gone"; });
 }
 
 async function api(method, path, body) {
   const options = { method, headers: { "X-MEE216-Token": state.token } };
-  if (body instanceof Blob) options.body = body;
-  else if (body !== undefined) {
-    options.headers["Content-Type"] = "application/json";
-    options.body = JSON.stringify(body);
-  }
+  if (body !== undefined) options.body = body instanceof Blob ? body : JSON.stringify(body);
   let response;
   try {
     response = await fetch(path, options);
   } catch {
-    throw new ApiError("MEE216 is not responding. Is it still running?");
+    throw new Error("MEE216 is not responding. Is it still running?");
   }
   const data = await response.json().catch(() => ({}));
   if (response.status === 401) showGone("This window is no longer connected", data.error);
-  if (!response.ok) throw new ApiError(data.error || "Something went wrong.");
+  if (!response.ok) throw new Error(data.error || "Something went wrong.");
   return data;
 }
 
-/* ---------- Small helpers ---------- */
+/* Small helpers */
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const baseName = (path) => path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path;
@@ -77,33 +63,26 @@ function duration(seconds) {
   return `${(seconds / 3600).toFixed(1)} hours`;
 }
 
-let noticeTimer;
 function notice(text) {
-  const box = $("notice");
-  box.textContent = text;
-  box.hidden = !text;
-  clearTimeout(noticeTimer);
-  if (text) {
-    box.scrollIntoView({ block: "nearest" });
-    noticeTimer = setTimeout(() => { box.hidden = true; }, 12000);
-  }
+  $("notice").replaceChildren(el("strong", {}, text));
+  $("notice").hidden = !text;
+  if (text) $("notice").scrollIntoView({ block: "nearest" });
 }
 
-async function copy(text, button) {
-  const label = button.textContent;
+async function copy(text, source) {
+  const label = source.textContent;
   try {
     await navigator.clipboard.writeText(text);
-    button.textContent = "Copied";
+    source.textContent = "Copied";
   } catch {
-    button.textContent = "Select and copy by hand";
+    source.textContent = "Select and copy by hand";
   }
-  setTimeout(() => { button.textContent = label; }, 2500);
+  setTimeout(() => { source.textContent = label; }, 2500);
 }
 
 function download(name, text) {
   const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-  const link = el("a", { href: url, download: name });
-  link.click();
+  el("a", { href: url, download: name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
@@ -114,7 +93,6 @@ function ask(title, text, yes) {
   $("confirm-yes").textContent = yes;
   dialog.returnValue = "";
   dialog.showModal();
-  $("confirm-no").focus();
   return new Promise((resolve) => {
     dialog.addEventListener("close", () => resolve(dialog.returnValue === "yes"), { once: true });
   });
@@ -122,42 +100,40 @@ function ask(title, text, yes) {
 
 function showRecoveryKey(key) {
   const dialog = $("recovery");
-  $("recovery-key").textContent = key;
-  $("print-key").textContent = key;
+  $("recovery-key").textContent = $("print-key").textContent = key;
   $("print-date").textContent = `Created ${new Date().toLocaleDateString()}`;
   $("recovery-saved").checked = false;
   $("recovery-done").disabled = true;
   dialog.showModal();
   return new Promise((resolve) => {
     $("recovery-done").onclick = () => {
+      $("recovery-key").textContent = $("print-key").textContent = "";
       dialog.close();
-      $("recovery-key").textContent = "";
-      $("print-key").textContent = "";
       resolve();
     };
   });
 }
 
-/* ---------- File picker ---------- */
+/* File picker */
 
-const picker = { mode: "", chosen: new Map(), current: "", parent: "", resolve: null, listing: null };
+const picker = { mode: "", chosen: new Map(), listing: null, resolve: null };
 
 const pickerModes = {
   items: { title: "Choose files or folders to lock", ok: "Choose", multi: true },
   locked: { title: "Choose locked files", ok: "Choose", multi: true },
-  file: { title: "Choose a keyfile", ok: "Choose", multi: false },
-  folder: { title: "Choose a folder", ok: "Use this folder", multi: false },
-  save: { title: "Where should the new keyfile go?", ok: "Create keyfile", multi: false },
+  file: { title: "Choose a keyfile", ok: "Choose" },
+  folder: { title: "Choose a folder", ok: "Use this folder" },
+  save: { title: "Where should the new keyfile go?", ok: "Create keyfile" },
 };
 
-/** Opens the file picker and resolves with the chosen paths, or null. */
+/** Opens the file picker and resolves with the chosen items, or null. */
 function pick(mode) {
   picker.mode = mode;
-  picker.chosen = new Map();
+  picker.listing = null;
   $("picker-title").textContent = pickerModes[mode].title;
-  $("picker-ok").textContent = pickerModes[mode].ok;
   $("picker-name-row").hidden = mode !== "save";
   $("picker-name").value = "my-mee216.key";
+  $("picker-list").replaceChildren();
   $("picker").showModal();
   browse(state.lastDir);
   return new Promise((resolve) => { picker.resolve = resolve; });
@@ -173,12 +149,8 @@ function finishPick(value) {
 async function browse(path) {
   $("picker-error").textContent = "";
   try {
-    const data = await api("GET", `/api/browse?path=${encodeURIComponent(path || "")}`);
-    picker.listing = data;
-    picker.current = data.path;
-    picker.parent = data.parent;
-    state.lastDir = data.path;
-    picker.chosen = new Map();
+    picker.listing = await api("GET", `/api/browse?path=${encodeURIComponent(path || "")}`);
+    state.lastDir = picker.listing.path;
     drawPicker();
   } catch (error) {
     $("picker-error").textContent = error.message;
@@ -186,61 +158,45 @@ async function browse(path) {
   }
 }
 
-function visibleEntries() {
-  const showHidden = $("picker-hidden").checked;
-  return picker.listing.entries.filter((e) => {
-    if (e.hidden && !showHidden) return false;
-    if (picker.mode === "folder" || picker.mode === "save") return e.dir;
-    // Saved messages are .txt files that can also be unlocked.
-    if (picker.mode === "locked") return e.dir || e.locked || e.name.toLowerCase().endsWith(".txt");
-    return true;
-  });
-}
-
 function drawPicker() {
   const data = picker.listing;
+  if (!data) return;
+  const mode = picker.mode;
+  const foldersOnly = mode === "folder" || mode === "save";
+  picker.chosen = new Map();
   $("picker-path").value = data.path;
   $("picker-up").disabled = !data.parent;
-  $("picker-places").replaceChildren(...(data.places || []).map((p) =>
-    el("li", {}, el("button", { type: "button", onclick: () => browse(p.path) }, p.name))));
+  $("picker-places").replaceChildren(...(data.places || []).flatMap((p) =>
+    [button(p.name, () => browse(p.path)), " "]));
 
-  const mode = pickerModes[picker.mode];
-  const rows = visibleEntries().map((entry) => {
-    const selectable = (picker.mode === "items") ||
-      (picker.mode === "locked" && !entry.dir) || (picker.mode === "file" && !entry.dir);
-    const row = el("li");
-    let box = null;
-    const toggle = (on) => {
-      if (!mode.multi) {
+  const rows = data.entries.filter((e) => {
+    if (e.hidden && !$("picker-hidden").checked) return false;
+    if (foldersOnly) return e.dir;
+    // Saved messages are .txt files that can also be unlocked.
+    if (mode === "locked") return e.dir || e.locked || e.name.toLowerCase().endsWith(".txt");
+    return true;
+  }).map((entry) => {
+    const selectable = mode === "items" || ((mode === "locked" || mode === "file") && !entry.dir);
+    const box = selectable && el("input", { type: "checkbox", ariaLabel: `Select ${entry.name}` });
+    const choose = (yes) => {
+      if (!pickerModes[mode].multi) {
         picker.chosen.clear();
-        all("li", $("picker-list")).forEach((li) => li.classList.remove("chosen"));
         all("input", $("picker-list")).forEach((i) => { i.checked = false; });
       }
-      if (on) picker.chosen.set(entry.path, entry);
+      if (yes) picker.chosen.set(entry.path, entry);
       else picker.chosen.delete(entry.path);
-      box.checked = on;
-      row.classList.toggle("chosen", on);
+      box.checked = yes;
       updatePickerOk();
     };
-    if (selectable) {
-      box = el("input", { type: "checkbox", "aria-label": `Select ${entry.name}` });
-      box.addEventListener("change", () => toggle(box.checked));
-    }
-    const open = el("button", {
-      type: "button",
-      onclick: () => (entry.dir ? browse(entry.path) : selectable && toggle(!box.checked)),
-      ondblclick: () => {
-        if (!entry.dir && selectable) { toggle(true); acceptPick(); }
-      },
-    }, `${entry.dir ? "\u{1F4C1}" : entry.locked ? "\u{1F512}" : "\u{1F4C4}"} ${entry.name}`);
-    row.append(box || el("span", { className: "spacer" }), open,
-      entry.dir ? "" : el("span", { className: "size" }, size(entry.size)));
-    return row;
+    if (box) box.onchange = () => choose(box.checked);
+    // A folder's name opens it; a file's name selects it.
+    const name = entry.dir ? button(`${entry.name}/`, () => browse(entry.path))
+      : button(entry.name, () => box && choose(!box.checked));
+    return el("li", {}, box, " ", name, entry.dir ? "" : ` ${size(entry.size)}`);
   });
-  if (!rows.length) rows.push(el("li", { className: "empty" }, "Nothing to choose in this folder."));
-  if (data.truncated) rows.push(el("li", { className: "empty" }, "This folder is very large; not everything is shown."));
+  if (!rows.length) rows.push(el("li", {}, "Nothing to choose in this folder."));
+  if (data.truncated) rows.push(el("li", {}, "This folder is very large; not everything is shown."));
   $("picker-list").replaceChildren(...rows);
-  $("picker-list").scrollTop = 0;
   updatePickerOk();
 }
 
@@ -252,7 +208,9 @@ function updatePickerOk() {
 }
 
 function acceptPick() {
-  if (picker.mode === "folder") return finishPick([picker.current]);
+  if (!picker.listing) return;
+  const folder = picker.listing.path;
+  if (picker.mode === "folder") return finishPick([folder]);
   if (picker.mode === "save") {
     const name = $("picker-name").value.trim();
     if (!name || /[\\/]/.test(name)) {
@@ -260,7 +218,7 @@ function acceptPick() {
       return;
     }
     const separator = state.info.os === "windows" ? "\\" : "/";
-    return finishPick([picker.current.replace(/[\\/]$/, "") + separator + name]);
+    return finishPick([folder.replace(/[\\/]$/, "") + separator + name]);
   }
   if (picker.chosen.size) finishPick(Array.from(picker.chosen.values()));
 }
@@ -277,40 +235,41 @@ async function createKeyfile(targetId) {
   }
 }
 
-/* ---------- Lock, unlock, check, change password ---------- */
+/* Lock, unlock, check, change password */
 
 const modes = {
   lock: {
-    title: "Lock files and folders",
-    intro: "Choose what to protect, make a password, and press Lock. Your originals are kept unless you ask otherwise.",
-    go: "Lock", doing: "Locking", pick: "items",
-    drop: "or drag and drop files here (results go to your Downloads folder)",
+    title: "Lock files and folders", go: "Lock", doing: "Locking", pick: "items",
+    intro: "Choose what to protect and make a password. Originals are kept unless you ask otherwise.",
+    drop: "or drop files on this page (results go to your Downloads folder)",
   },
   unlock: {
-    title: "Unlock files",
+    title: "Unlock files", go: "Unlock", doing: "Unlocking", pick: "locked",
     intro: "Choose locked files and enter the password. Nothing existing is ever overwritten.",
-    go: "Unlock", doing: "Unlocking", pick: "locked",
-    drop: "or drag and drop locked files here (results go to your Downloads folder)",
+    drop: "or drop locked files on this page (results go to your Downloads folder)",
   },
   verify: {
-    title: "Check locked files",
-    intro: "Confirms that a locked file is complete, untampered and opens with your password. Nothing is written to disk.",
-    go: "Check", doing: "Checking", pick: "locked",
-    drop: "or drag and drop locked files here",
+    title: "Check locked files", go: "Check", doing: "Checking", pick: "locked",
+    intro: "Confirms that a locked file is complete, untampered and opens with your password. Nothing is written.",
+    drop: "or drop locked files on this page",
   },
   passwd: {
-    title: "Change a password",
-    intro: "The file is locked again with new settings. Old recovery keys stop working, and older copies or backups still open with the old password.",
-    go: "Change password", doing: "Changing password for", pick: "locked",
-    drop: "Choose files with the button, so they can be updated where they are.",
+    title: "Change a password", go: "Change password", doing: "Changing password for", pick: "locked",
+    intro: "The file is locked again. Old recovery keys stop working, and older copies still open with the old password.",
+    drop: "",
   },
 };
 
 const selection = () => state.selections[state.view];
 
+function setReveal(box, show) {
+  box.checked = show;
+  for (const id of box.dataset.reveal.split(" ")) $(id).type = show ? "text" : "password";
+}
+
 function clearSecrets() {
   for (const id of ["open-password", "open-recovery", "new-password", "new-confirm"]) $(id).value = "";
-  all("#view-task [data-reveal]").forEach((button) => setReveal(button, false));
+  all("#view-task [data-reveal]").forEach((box) => setReveal(box, false));
   $("copy-new").hidden = true;
   updateStrength();
 }
@@ -322,25 +281,19 @@ function showView(view) {
   }
   const changed = view !== state.view;
   state.view = view;
-  all("nav button").forEach((b) => {
-    if (b.dataset.view === view) b.setAttribute("aria-current", "page");
-    else b.removeAttribute("aria-current");
-  });
+  // The current section's button is greyed out.
+  all("nav button").forEach((b) => { b.disabled = b.dataset.view === view; });
   const mode = modes[view];
   $("view-task").hidden = !mode;
-  $("view-message").hidden = view !== "message";
-  $("view-tools").hidden = view !== "tools";
-  $("view-help").hidden = view !== "help";
+  for (const other of ["message", "tools", "help"]) $(`view-${other}`).hidden = view !== other;
   notice("");
   if (!mode) return;
 
   if (changed) {
     clearSecrets();
     $("results").replaceChildren();
-    $("use-recovery").checked = false;
-    $("open-keyfile").value = "";
-    $("new-keyfile").value = "";
-    $("delete-originals").checked = false;
+    $("use-recovery").checked = $("delete-originals").checked = false;
+    $("open-keyfile").value = $("new-keyfile").value = "";
   }
   $("task-title").textContent = mode.title;
   $("task-intro").textContent = mode.intro;
@@ -349,45 +302,32 @@ function showView(view) {
   all("#view-task [data-show]").forEach((node) => {
     node.hidden = !node.dataset.show.split(" ").includes(view);
   });
-  $("open-title").textContent = view === "passwd" ? "Enter the current password" : "Enter the password";
-  $("new-title").textContent = view === "passwd" ? "Create the new password" : "Create a password";
-  $("new-step").textContent = view === "passwd" ? "3" : "2";
+  $("open-title").textContent = view === "passwd" ? "Current password" : "Password";
+  $("new-title").textContent = view === "passwd" ? "New password" : "Create a password";
   drawSelection();
   toggleRecovery();
 }
 
 function toggleRecovery() {
-  const on = $("use-recovery").checked;
-  $("open-password-row").hidden = on;
-  $("open-keyfile-row").hidden = on;
-  $("open-recovery-row").hidden = !on;
+  const recovery = $("use-recovery").checked;
+  $("open-password-row").hidden = recovery;
+  $("open-recovery-row").hidden = !recovery;
 }
 
 function drawSelection() {
   const items = selection();
   if (!items) return;
   $("selection").replaceChildren(...items.map((item, index) => {
-    const tags = [];
-    if (item.folder) tags.push("Folder");
-    if (item.file) tags.push("Dropped");
-    if (item.info?.needsKeyfile) tags.push("Needs keyfile");
-    if (item.info?.hasRecovery) tags.push("Has recovery key");
-    const where = item.file ? size(item.file.size) : item.path;
-    return el("li", {},
-      el("span", { className: "name" }, item.name, el("span", { className: "where" }, where),
-        item.info && !item.info.locked ? el("span", { className: "error" }, ` ${item.info.reason}`) : null),
-      ...tags.map((t) => el("span", { className: "tag" }, t)),
-      el("button", {
-        type: "button", "aria-label": `Remove ${item.name}`,
-        onclick: () => { items.splice(index, 1); drawSelection(); },
-      }, "Remove"));
+    const notes = [];
+    if (item.file) notes.push(`dropped, ${size(item.file.size)}`);
+    if (item.folder) notes.push("folder");
+    if (item.info?.needsKeyfile) notes.push("needs keyfile");
+    if (item.info?.hasRecovery) notes.push("has recovery key");
+    if (item.info && !item.info.locked) notes.push(item.info.reason);
+    return el("li", {}, item.path || item.name, notes.length ? ` (${notes.join(", ")}) ` : " ",
+      button("Remove", () => { items.splice(index, 1); drawSelection(); }));
   }));
-
-  const needsKeyfile = state.view !== "lock" && items.some((i) => i.info?.needsKeyfile);
-  const needs = $("needs");
-  needs.hidden = !needsKeyfile;
-  needs.textContent = "A chosen file also needs its keyfile. Pick it below.";
-
+  $("needs").hidden = state.view === "lock" || !items.some((i) => i.info?.needsKeyfile);
   const dropped = items.some((i) => i.file);
   $("dest").placeholder = dropped ? `Default: ${state.info.defaultDir}` : "Default: next to each original";
   $("delete-originals").disabled = dropped && items.every((i) => i.file);
@@ -428,10 +368,9 @@ async function chooseItems() {
 
 function handleDrop(event) {
   event.preventDefault();
-  $("dropzone").classList.remove("over");
   if (state.running || $("picker").open || !modes[state.view]) return;
   if (state.view === "passwd") {
-    notice("To change a password, pick the file with “Choose from this computer” so it can be updated in place.");
+    notice("To change a password, use “Choose from this computer” so the file can be updated in place.");
     return;
   }
   const files = [];
@@ -454,31 +393,20 @@ function handleDrop(event) {
 let strengthRequest = 0;
 async function updateStrength() {
   const password = $("new-password").value;
-  const box = $("new-strength");
-  const text = box.querySelector("p");
   const request = ++strengthRequest;
   if (!password) {
-    box.dataset.score = "none";
-    text.textContent = "Several random words make a password that is strong and easy to type.";
+    $("new-strength").textContent = "Several random words make a password that is strong and easy to type.";
     return;
   }
   try {
     const s = await api("POST", "/api/strength", { password });
-    if (request !== strengthRequest) return;
-    box.dataset.score = String(s.score);
-    text.textContent = `${s.label}. ${s.advice}`;
-  } catch { /* the meter is only a guide */ }
-}
-
-function setReveal(button, show) {
-  for (const id of button.dataset.reveal.split(" ")) $(id).type = show ? "text" : "password";
-  button.textContent = show ? "Hide" : "Show";
+    if (request === strengthRequest) $("new-strength").textContent = `Strength: ${s.label}. ${s.advice}`;
+  } catch { /* the advice is only a guide */ }
 }
 
 async function confirmWeak(password) {
   const s = await api("POST", "/api/strength", { password });
-  if (s.score >= 2) return true;
-  return ask("That password is weak",
+  return s.score >= 2 || ask("That password is weak",
     "Someone could guess it, and 16 layers cannot protect against a correct guess. A suggested passphrase is much safer.",
     "Use it anyway");
 }
@@ -486,26 +414,23 @@ async function confirmWeak(password) {
 /** Checks the form and returns the request shared by every job, or null. */
 async function prepare() {
   const view = state.view;
-  if (!selection().length) { notice("First choose what to work on."); return null; }
+  const stop = (text, id) => { notice(text); if (id) $(id).focus(); return null; };
+  if (!selection().length) return stop("First choose what to work on.");
   const request = { op: view };
   if (view !== "lock") {
     if ($("use-recovery").checked) {
       request.recoveryKey = $("open-recovery").value.trim();
-      if (!request.recoveryKey) { notice("Enter your recovery key."); $("open-recovery").focus(); return null; }
+      if (!request.recoveryKey) return stop("Enter your recovery key.", "open-recovery");
     } else {
       request.password = $("open-password").value;
       request.keyfile = $("open-keyfile").value;
-      if (!request.password) { notice("Enter the password."); $("open-password").focus(); return null; }
+      if (!request.password) return stop("Enter the password.", "open-password");
     }
   }
   if (view === "lock" || view === "passwd") {
     const password = $("new-password").value;
-    if (!password) { notice("Create a password."); $("new-password").focus(); return null; }
-    if (password !== $("new-confirm").value) {
-      notice("The two passwords do not match.");
-      $("new-confirm").focus();
-      return null;
-    }
+    if (!password) return stop("Create a password.", "new-password");
+    if (password !== $("new-confirm").value) return stop("The two passwords do not match.", "new-confirm");
     if (!(await confirmWeak(password))) return null;
     if (view === "lock") {
       request.password = password;
@@ -529,7 +454,7 @@ async function prepare() {
 function showProgress(status, label, started) {
   $("run-label").textContent = label;
   const bar = $("run-bar");
-  if (status && status.total > 0 && status.done > 0) {
+  if (status?.total > 0 && status.done > 0) {
     bar.value = Math.floor((status.done / status.total) * 1000);
     const elapsed = (Date.now() - started) / 1000;
     let detail = `${size(status.done)} of ${size(status.total)}`;
@@ -561,18 +486,16 @@ async function runJob(request, file, onStatus) {
     onStatus(status);
     if (status.state === "waiting" && (uploadFailed || ++waited > 120)) {
       await api("DELETE", `/api/jobs/${status.id}`);
-      throw new ApiError("The dropped file could not be read. Try “Choose from this computer”.");
+      throw new Error("The dropped file could not be read. Try “Choose from this computer”.");
     }
   }
   return status;
 }
 
-function resultCard(op, item) {
+function result(op, item) {
   const name = baseName(item.input);
   if (item.error) {
-    return el("div", { className: "card result failed" },
-      el("div", {}, el("p", {}, el("strong", {}, `Could not finish: ${name}`)),
-        el("p", { className: "detail" }, item.error)));
+    return el("p", {}, el("strong", {}, `Could not finish: ${name}`), el("br"), item.error);
   }
   const headline = { lock: "Locked", unlock: "Unlocked", verify: "Intact", passwd: "Password changed" }[op];
   const details = [];
@@ -582,19 +505,20 @@ function resultCard(op, item) {
     details.push(`Contains ${s.isFolder ? "the folder" : "the file"} “${s.name}”: ${s.files} file(s), ${size(s.bytes)}.`);
   }
   if (item.originalDeleted) details.push("The original was deleted.");
-  if (item.warning) details.push(`Note: ${item.warning}.`);
+  if (item.warning) details.push(`Warning: ${item.warning}.`);
   if (item.skipped?.length) {
-    details.push(`Not included, because they are links or special files: ${item.skipped.join(", ")}`);
+    details.push(`Warning: not included, because they are links or special files: ${item.skipped.join(", ")}`);
   }
-  const caution = item.warning || item.skipped?.length;
-  return el("div", { className: `card result${caution ? " caution" : ""}` },
-    el("div", {}, el("p", {}, el("strong", {}, `${headline}: ${name}`)),
-      ...details.map((d) => el("p", { className: "detail" }, d))),
-    item.output ? el("button", {
-      type: "button",
-      onclick: () => api("POST", "/api/reveal", { path: item.output }).catch((e) => notice(e.message)),
-    }, "Show in folder") : null);
+  return el("p", {}, el("strong", {}, `${headline}: ${name}`),
+    ...details.flatMap((d) => [el("br"), d]), " ",
+    item.output && button("Show in folder",
+      () => api("POST", "/api/reveal", { path: item.output }).catch((e) => notice(e.message))));
 }
+
+const lockForm = (locked) => {
+  all("#task-form fieldset, #go").forEach((n) => { n.disabled = locked; });
+  all("#task-form details").forEach((n) => { n.inert = locked; });
+};
 
 async function runTask(event) {
   event.preventDefault();
@@ -624,7 +548,7 @@ async function runTask(event) {
 
   state.running = true;
   state.cancelled = false;
-  $("task-fields").disabled = true;
+  lockForm(true);
   $("run").hidden = false;
   $("cancel").disabled = false;
   $("results").replaceChildren();
@@ -632,7 +556,6 @@ async function runTask(event) {
 
   let recoveryKey = "";
   let finished = 0;
-  let succeeded = 0;
   const done = new Set();
   try {
     for (const job of jobs) {
@@ -646,9 +569,9 @@ async function runTask(event) {
         const current = job.items[status.index] || job.items[0];
         showProgress(status, `${modes[view].doing} ${current.name} (${finished + status.index + 1} of ${items.length})`, started);
         for (; shown < (status.items || []).length; shown++) {
-          const result = status.items[shown];
-          $("results").append(resultCard(view, result));
-          if (!result.error) { succeeded++; done.add(job.items[shown]); }
+          const outcome = status.items[shown];
+          $("results").append(result(view, outcome));
+          if (!outcome.error) done.add(job.items[shown]);
         }
       };
       showProgress(null, `${modes[view].doing} ${job.items[0].name}`, started);
@@ -657,26 +580,24 @@ async function runTask(event) {
       try {
         report(await runJob({ ...request, ...extra }, job.file, report));
       } catch (error) {
-        $("results").append(resultCard(view, { input: job.items[0].name, error: error.message }));
+        $("results").append(result(view, { input: job.items[0].name, error: error.message }));
       }
       finished += job.items.length;
     }
   } finally {
     state.running = false;
     state.jobId = "";
-    $("task-fields").disabled = false;
+    lockForm(false);
     $("run").hidden = true;
     if (state.cancelled) {
-      $("results").prepend(el("p", { className: "notice" },
-        succeeded ? "Cancelled. The items listed below were finished first; the rest were not changed."
-          : "Cancelled. Nothing was changed."));
+      notice(done.size ? "Cancelled. The items listed below were finished first; the rest were not changed."
+        : "Cancelled. Nothing was changed.");
     }
     // Keep failed items selected, so that they can be tried again.
     state.selections[view] = state.selections[view].filter((i) => !done.has(i));
-    if (succeeded === items.length) clearSecrets();
+    if (done.size === items.length) clearSecrets();
     drawSelection();
     if (recoveryKey) await showRecoveryKey(recoveryKey);
-    request = null;
   }
 }
 
@@ -687,7 +608,7 @@ async function cancelTask() {
   if (state.jobId) await api("DELETE", `/api/jobs/${state.jobId}`).catch(() => {});
 }
 
-/* ---------- Messages ---------- */
+/* Messages */
 
 const messageOp = () => document.querySelector('input[name="message-op"]:checked').value;
 
@@ -713,9 +634,7 @@ async function runMessage(event) {
     if (op === "lock") {
       if (secret !== $("message-confirm").value) return notice("The two passwords do not match.");
       if (!(await confirmWeak(secret))) return;
-      request.password = secret;
-      request.wantRecovery = $("message-recovery").checked;
-      request.level = 1;
+      Object.assign(request, { password: secret, wantRecovery: $("message-recovery").checked, level: 1 });
     } else if ($("message-use-recovery").checked) {
       request.recoveryKey = secret.trim();
     } else {
@@ -723,14 +642,12 @@ async function runMessage(event) {
     }
     $("message-fields").disabled = true;
     $("message-go").textContent = "Working...";
-    const result = await api("POST", "/api/text", request);
-    $("message-out").value = result.text;
-    $("message-out-label").textContent = op === "lock" ? "Locked message" : "Unlocked message";
+    const reply = await api("POST", "/api/text", request);
+    $("message-out").value = reply.text;
     $("message-result").hidden = false;
-    $("message-password").value = "";
-    $("message-confirm").value = "";
+    $("message-password").value = $("message-confirm").value = "";
     if (op === "lock") $("message-in").value = "";
-    if (result.recoveryKey) await showRecoveryKey(result.recoveryKey);
+    if (reply.recoveryKey) await showRecoveryKey(reply.recoveryKey);
     $("message-result").scrollIntoView({ block: "nearest" });
   } catch (error) {
     notice(error.message);
@@ -740,26 +657,11 @@ async function runMessage(event) {
   }
 }
 
-/* ---------- Theme ---------- */
-
-function applyTheme(theme) {
-  if (theme === "auto") delete document.documentElement.dataset.theme;
-  else document.documentElement.dataset.theme = theme;
-  $("theme").textContent = `Theme: ${theme}`;
-  // A cookie survives restarts; the address (and so local storage) changes each time.
-  document.cookie = `mee216_theme=${theme}; SameSite=Strict; Path=/; Max-Age=31536000`;
-}
-
-const currentTheme = () => /(?:^|; )mee216_theme=(light|dark)/.exec(document.cookie)?.[1] || "auto";
-
-/* ---------- Start ---------- */
+/* Start */
 
 function wire() {
   all("nav button").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
-  $("theme").addEventListener("click", () => {
-    applyTheme({ auto: "light", light: "dark", dark: "auto" }[currentTheme()]);
-  });
-  $("quit").addEventListener("click", async () => {
+  on("quit", "click", async () => {
     if (state.running && !(await ask("Quit while working?",
       "The current task will be cancelled. Finished files are kept.", "Quit"))) return;
     state.cancelled = true;
@@ -770,27 +672,26 @@ function wire() {
     showGone("MEE216 has closed", "You can close this tab.");
   });
 
-  all("[data-reveal]").forEach((b) => b.addEventListener("click", () => setReveal(b, b.textContent === "Show")));
+  all("[data-reveal]").forEach((box) => box.addEventListener("change", () => setReveal(box, box.checked)));
   all("[data-clear]").forEach((b) => b.addEventListener("click", () => { $(b.dataset.clear).value = ""; }));
   all("[data-pick-keyfile]").forEach((b) => b.addEventListener("click", async () => {
     const chosen = await pick("file");
     if (chosen) $(b.dataset.pickKeyfile).value = chosen[0].path;
   }));
   all("[data-create-keyfile]").forEach((b) => b.addEventListener("click", () => createKeyfile(b.dataset.createKeyfile)));
-  $("choose-dest").addEventListener("click", async () => {
+  on("choose-dest", "click", async () => {
     const chosen = await pick("folder");
     if (chosen) $("dest").value = chosen[0];
   });
 
-  $("choose").addEventListener("click", chooseItems);
-  $("use-recovery").addEventListener("change", toggleRecovery);
-  $("new-password").addEventListener("input", () => { $("copy-new").hidden = true; updateStrength(); });
-  $("suggest").addEventListener("click", async () => {
+  on("choose", "click", chooseItems);
+  on("use-recovery", "change", toggleRecovery);
+  on("new-password", "input", () => { $("copy-new").hidden = true; updateStrength(); });
+  on("suggest", "click", async () => {
     try {
       const made = await api("POST", "/api/genpass", { kind: "words" });
-      $("new-password").value = made.password;
-      $("new-confirm").value = made.password;
-      setReveal(document.querySelector('[data-reveal="new-password new-confirm"]'), true);
+      $("new-password").value = $("new-confirm").value = made.password;
+      setReveal($("show-new"), true);
       $("copy-new").hidden = false;
       await updateStrength();
       notice("Save this passphrase now, for example in a password manager. It cannot be recovered later.");
@@ -798,63 +699,62 @@ function wire() {
       notice(error.message);
     }
   });
-  $("copy-new").addEventListener("click", (e) => copy($("new-password").value, e.target));
-  $("task-form").addEventListener("submit", runTask);
-  $("cancel").addEventListener("click", cancelTask);
+  on("copy-new", "click", (e) => copy($("new-password").value, e.target));
+  on("task-form", "submit", runTask);
+  on("cancel", "click", cancelTask);
 
   // Without these, dropping a file anywhere would make the browser open it.
-  document.addEventListener("dragover", (event) => {
-    event.preventDefault();
-    if (modes[state.view] && !state.running) $("dropzone").classList.add("over");
-  });
-  document.addEventListener("dragleave", (event) => {
-    if (!event.relatedTarget) $("dropzone").classList.remove("over");
-  });
+  document.addEventListener("dragover", (event) => event.preventDefault());
   document.addEventListener("drop", handleDrop);
 
-  $("picker-ok").addEventListener("click", acceptPick);
-  $("picker-cancel").addEventListener("click", () => finishPick(null));
-  $("picker").addEventListener("close", () => { if (picker.resolve) finishPick(null); });
-  $("picker-up").addEventListener("click", () => browse(picker.parent));
-  $("picker-go").addEventListener("click", () => browse($("picker-path").value));
-  $("picker-hidden").addEventListener("change", () => { picker.chosen.clear(); drawPicker(); });
-  $("picker-path").addEventListener("keydown", (e) => {
-    if (e.key === "Enter") { e.preventDefault(); browse(e.target.value); }
-  });
-  $("picker-name").addEventListener("keydown", (e) => {
-    if (e.key === "Enter") { e.preventDefault(); acceptPick(); }
-  });
+  on("picker-ok", "click", acceptPick);
+  on("picker-cancel", "click", () => finishPick(null));
+  on("picker", "close", () => { if (picker.resolve) finishPick(null); });
+  on("picker-up", "click", () => browse(picker.listing?.parent));
+  on("picker-go", "click", () => browse($("picker-path").value));
+  on("picker-hidden", "change", drawPicker);
+  for (const [id, action] of [["picker-path", () => browse($("picker-path").value)], ["picker-name", acceptPick]]) {
+    on(id, "keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); action(); }
+    });
+  }
 
-  $("confirm-yes").addEventListener("click", () => $("confirm").close("yes"));
-  $("confirm-no").addEventListener("click", () => $("confirm").close("no"));
+  on("confirm-yes", "click", () => $("confirm").close("yes"));
+  on("confirm-no", "click", () => $("confirm").close("no"));
 
   // The recovery key window closes only after the person says it is saved.
-  $("recovery").addEventListener("cancel", (e) => e.preventDefault());
-  $("recovery").addEventListener("keydown", (e) => { if (e.key === "Escape") e.preventDefault(); });
-  $("recovery").addEventListener("close", () => {
-    if ($("recovery-key").textContent) $("recovery").showModal();
-  });
-  $("recovery-done").addEventListener("click", () => { $("recovery-key").textContent = ""; }, true);
-  $("recovery-saved").addEventListener("change", (e) => { $("recovery-done").disabled = !e.target.checked; });
-  $("recovery-copy").addEventListener("click", (e) => copy($("recovery-key").textContent, e.target));
-  $("recovery-save").addEventListener("click", () => download("MEE216-recovery-key.txt",
+  on("recovery", "cancel", (e) => e.preventDefault());
+  on("recovery", "keydown", (e) => { if (e.key === "Escape") e.preventDefault(); });
+  on("recovery", "close", () => { if ($("recovery-key").textContent) $("recovery").showModal(); });
+  on("recovery-saved", "change", (e) => { $("recovery-done").disabled = !e.target.checked; });
+  on("recovery-copy", "click", (e) => copy($("recovery-key").textContent, e.target));
+  on("recovery-save", "click", () => download("MEE216-recovery-key.txt",
     `MEE216 recovery key\nCreated ${new Date().toLocaleString()}\n\n${$("recovery-key").textContent}\n\nKeep this private, and away from the locked files.\n`));
-  $("recovery-print").addEventListener("click", () => window.print());
+  on("recovery-print", "click", () => window.print());
+  // While the recovery key is open, only its print sheet goes to the printer.
+  let hiddenBefore = [];
+  window.addEventListener("beforeprint", () => {
+    if (!$("recovery").open) return;
+    hiddenBefore = all("body > :not(script)").map((n) => [n, n.hidden]);
+    hiddenBefore.forEach(([n]) => { n.hidden = n.id !== "print-sheet"; });
+  });
+  window.addEventListener("afterprint", () => {
+    hiddenBefore.forEach(([n, was]) => { n.hidden = was; });
+    hiddenBefore = [];
+  });
 
   all('input[name="message-op"]').forEach((r) => r.addEventListener("change", updateMessageMode));
-  $("message-form").addEventListener("submit", runMessage);
-  $("message-copy").addEventListener("click", (e) => copy($("message-out").value, e.target));
-  $("message-save").addEventListener("click", () =>
+  on("message-form", "submit", runMessage);
+  on("message-copy", "click", (e) => copy($("message-out").value, e.target));
+  on("message-save", "click", () =>
     download(messageOp() === "lock" ? "locked-message.txt" : "message.txt", $("message-out").value));
-  $("message-clear").addEventListener("click", () => {
+  on("message-clear", "click", () => {
     for (const id of ["message-in", "message-out", "message-password", "message-confirm"]) $(id).value = "";
     $("message-result").hidden = true;
   });
 
-  $("gen-kind").addEventListener("change", () => {
-    $("gen-length").value = $("gen-kind").value === "words" ? 6 : 20;
-  });
-  $("gen").addEventListener("click", async () => {
+  on("gen-kind", "change", () => { $("gen-length").value = $("gen-kind").value === "words" ? 6 : 20; });
+  on("gen", "click", async () => {
     try {
       const made = await api("POST", "/api/genpass",
         { kind: $("gen-kind").value, length: Math.trunc(Number($("gen-length").value)) || 0 });
@@ -864,8 +764,8 @@ function wire() {
       notice(error.message);
     }
   });
-  $("gen-copy").addEventListener("click", (e) => copy($("gen-out").value, e.target));
-  $("selftest").addEventListener("click", async () => {
+  on("gen-copy", "click", (e) => copy($("gen-out").value, e.target));
+  on("selftest", "click", async () => {
     $("selftest").disabled = true;
     $("selftest-result").textContent = "Testing...";
     try {
@@ -886,21 +786,18 @@ function wire() {
 async function connect() {
   const params = new URLSearchParams(location.hash.slice(1));
   const code = params.get("code");
-  const toOpen = params.getAll("open");
   history.replaceState(null, "", location.pathname); // drop the code from history
   if (code) {
-    const session = await api("POST", "/api/session", { code });
-    state.token = session.token;
-    sessionStorage.setItem("mee216", session.token);
+    state.token = (await api("POST", "/api/session", { code })).token;
+    sessionStorage.setItem("mee216", state.token);
   } else {
     state.token = sessionStorage.getItem("mee216") || "";
   }
   state.info = await api("GET", "/api/state");
-  return toOpen;
+  return params.getAll("open");
 }
 
 async function start() {
-  applyTheme(currentTheme());
   wire();
   let toOpen;
   try {
@@ -912,8 +809,7 @@ async function start() {
   $("version").textContent = state.info.version;
   $("layers").replaceChildren(...state.info.layers.map((name) => el("li", {}, name)));
 
-  const locked = toOpen.filter(isLockedName);
-  const view = locked.length && locked.length === toOpen.length ? "unlock" : "lock";
+  const view = toOpen.length && toOpen.every(isLockedName) ? "unlock" : "lock";
   state.view = view;
   showView(view);
   addItems(view, toOpen.map((path) => ({ name: baseName(path), path })));

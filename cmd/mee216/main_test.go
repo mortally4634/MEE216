@@ -303,3 +303,22 @@ func TestControlCharactersAreNotSentToTheTerminal(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+// One program serves both double-clicking and the command line on Windows.
+func TestWhenToCloseTheConsole(t *testing.T) {
+	for _, c := range []struct {
+		processes int
+		command   string
+		want      bool
+	}{
+		{0, "app", true},   // started with no console at all
+		{1, "app", true},   // a console that Windows opened just for us
+		{2, "app", false},  // run from a terminal: keep talking to it
+		{1, "lock", false}, // a command needs somewhere to ask for the password
+		{0, "lock", false},
+	} {
+		if got := windowOnly(c.processes, c.command); got != c.want {
+			t.Errorf("%d processes, %q: got %v", c.processes, c.command, got)
+		}
+	}
+}

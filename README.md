@@ -19,8 +19,8 @@ Releases are in `dist/` after a [release build](#building).
 | macOS 13 or later | `dist/macos/…-macos-universal.zip` | Unzip, drag to Applications, open |
 | Linux | `dist/linux/…-linux-x64.tar.gz` (or `arm64`) | Unpack, run `./install.sh` or `./mee216` |
 
-MEE216 opens in your web browser. The page talks only to the program on your own
-computer. Press **Quit** when you are done.
+MEE216 opens in your web browser as a plain, lightweight page that talks only to
+the program on your own computer. Press **Quit** when you are done.
 
 The releases are not signed with paid publisher certificates, so Windows and
 macOS warn on first start. Each package's `README.txt` explains how to check the
@@ -41,7 +41,7 @@ download against `dist/SHA256SUMS.txt` and continue.
 - Hide the file name, pad the size, optionally delete originals after checking
 - Progress with time remaining, and cancel
 - Never overwrites; a failed or cancelled task leaves no partial result behind
-- Light and dark themes, built-in help and self-test
+- Built-in help and self-test
 - Full command line
 
 ## The three things to remember
@@ -61,7 +61,7 @@ own key and its own tamper check. The full specification is in
 
 ## Command line
 
-On Windows use `mee216-cli.exe`.
+On Windows the command is `.\MEE216.exe`.
 
 ```
 mee216 lock "Tax papers"                      # makes "Tax papers.mee216"

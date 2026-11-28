@@ -169,7 +169,7 @@ func TestForeignHostAndOriginAreRefused(t *testing.T) {
 
 func TestPageAndSecurityHeaders(t *testing.T) {
 	c := newClient(t)
-	for path, want := range map[string]string{"/": "MEE216", "/app.js": "fetch", "/style.css": "{"} {
+	for path, want := range map[string]string{"/": "MEE216", "/app.js": "fetch"} {
 		res := c.request("GET", path, nil, nil)
 		b, _ := io.ReadAll(res.Body)
 		res.Body.Close()
@@ -187,7 +187,7 @@ func TestPageAndSecurityHeaders(t *testing.T) {
 }
 
 func TestPageNeverLoadsAnythingFromTheInternet(t *testing.T) {
-	for _, name := range []string{"web/index.html", "web/app.js", "web/style.css"} {
+	for _, name := range []string{"web/index.html", "web/app.js"} {
 		b, err := assets.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
@@ -561,5 +561,45 @@ func TestCancelInterruptsAStalledUpload(t *testing.T) {
 	}
 	if left, _ := os.ReadDir(dest); len(left) != 0 {
 		t.Fatalf("partial output left: %v", left)
+	}
+}
+
+// The window is a plain HTML page: the browser's own look, and little to load.
+func TestPageIsPlainAndSmall(t *testing.T) {
+	files, err := assets.ReadDir("web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	total := 0
+	for _, f := range files {
+		b, err := assets.ReadFile("web/" + f.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		total += len(b)
+		if f.Name() != "index.html" && f.Name() != "app.js" {
+			t.Errorf("unexpected file %s", f.Name())
+		}
+		for _, styling := range []string{"stylesheet", "<style", "<img", "className", ".style.", "class=\""} {
+			if strings.Contains(string(b), styling) {
+				t.Errorf("%s contains %q", f.Name(), styling)
+			}
+		}
+	}
+	if total > 45_000 {
+		t.Errorf("the page is %d bytes", total)
+	}
+	c := newClient(t)
+	for _, gone := range []string{"/style.css", "/icon.svg"} {
+		res := c.request("GET", gone, nil, nil)
+		res.Body.Close()
+		if res.StatusCode != 404 {
+			t.Errorf("%s: %d", gone, res.StatusCode)
+		}
+	}
+	res := c.request("GET", "/", nil, nil)
+	res.Body.Close()
+	if csp := res.Header.Get("Content-Security-Policy"); strings.Contains(csp, "style-src") {
+		t.Errorf("styles are not needed: %s", csp)
 	}
 }

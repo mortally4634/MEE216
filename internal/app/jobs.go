@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
-	"runtime/debug"
 	"strconv"
 	"sync"
 	"time"
@@ -311,10 +310,7 @@ func (s *Server) run(j *job, body io.Reader) {
 
 	select {
 	case s.heavy <- struct{}{}:
-		defer func() {
-			<-s.heavy
-			debug.FreeOSMemory() // key derivation uses a lot of memory
-		}()
+		defer func() { <-s.heavy }()
 	case <-j.ctx.Done():
 	}
 

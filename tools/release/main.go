@@ -11,6 +11,7 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"bytes"
+	"compress/flate"
 	"compress/gzip"
 	"crypto/sha256"
 	"embed"
@@ -19,6 +20,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -35,7 +37,7 @@ var released = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
 func main() {
 	out := flag.String("out", "dist", "folder to write the releases into")
-	version := flag.String("version", "1.0.0", "version number")
+	version := flag.String("version", "1.1.0", "version number")
 	flag.Parse()
 	if err := build(".", *out, *version); err != nil {
 		fmt.Fprintln(os.Stderr, "release failed:", err)
@@ -69,12 +71,9 @@ func build(root, out, version string) (err error) {
 	defer os.RemoveAll(work)
 	b := &builder{root: root, out: out, version: version, work: work}
 
-	// Only the folders this tool creates are cleared.
-	for _, name := range []string{"windows", "macos", "linux", "SHA256SUMS.txt"} {
-		if err := os.RemoveAll(filepath.Join(out, name)); err != nil {
-			return err
-		}
-	}
+	// Nothing in the output folder is ever deleted: it may hold older releases or
+	// an unpacked copy that someone is using. Only the files built here are
+	// written, replacing earlier builds of the same version.
 	for _, step := range []func() error{b.windows, b.macos, b.linux} {
 		if err := step(); err != nil {
 			return err
@@ -84,14 +83,18 @@ func build(root, out, version string) (err error) {
 }
 
 // compile cross-builds the program and returns it.
-func (b *builder) compile(goos, goarch, extraFlags string) ([]byte, error) {
+//
+// Two things are left out to keep the program small: HTTP/2, which the local
+// window never speaks, and the newer of Go's two JSON implementations (a later
+// Go release may remove that choice, and the setting would then be dropped).
+func (b *builder) compile(goos, goarch string) ([]byte, error) {
 	target := filepath.Join(b.work, "program")
-	ldflags := strings.TrimSpace("-s -w -buildid= -X main.version=" + b.version + " " + extraFlags)
-	c := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-ldflags", ldflags,
-		"-o", target, "./cmd/mee216")
+	ldflags := "-s -w -buildid= -X main.version=" + b.version
+	c := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-tags", "nethttpomithttp2",
+		"-ldflags", ldflags, "-o", target, "./cmd/mee216")
 	c.Dir = b.root
 	c.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0",
-		"GOFLAGS=-mod=readonly", "GOAMD64=v1", "GOARM64=v8.0")
+		"GOFLAGS=-mod=readonly", "GOAMD64=v1", "GOARM64=v8.0", "GOEXPERIMENT=nojsonv2")
 	if output, err := c.CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("building %s/%s: %w\n%s", goos, goarch, err, output)
 	}
@@ -145,6 +148,9 @@ func (b *builder) save(folder, name string, data []byte) error {
 func zipFiles(files []file) ([]byte, error) {
 	var out bytes.Buffer
 	z := zip.NewWriter(&out)
+	z.RegisterCompressor(zip.Deflate, func(w io.Writer) (io.WriteCloser, error) {
+		return flate.NewWriter(w, flate.BestCompression)
+	})
 	for _, f := range files {
 		h := &zip.FileHeader{Name: f.name, Method: zip.Deflate, Modified: released}
 		h.SetMode(f.mode)
@@ -206,11 +212,7 @@ func (b *builder) windowsArch(arch string) (err error) {
 	}
 	defer func() { err = errors.Join(err, os.Remove(temp)) }()
 
-	window, err := b.compile("windows", arch, "-H=windowsgui -X main.windowed=yes")
-	if err != nil {
-		return err
-	}
-	console, err := b.compile("windows", arch, "")
+	program, err := b.compile("windows", arch)
 	if err != nil {
 		return err
 	}
@@ -220,8 +222,7 @@ func (b *builder) windowsArch(arch string) (err error) {
 		return err
 	}
 	archive, err := zipFiles(append([]file{
-		{name + "/MEE216.exe", window, 0o755},
-		{name + "/mee216-cli.exe", console, 0o755},
+		{name + "/MEE216.exe", program, 0o755},
 	}, docs...))
 	if err != nil {
 		return err
@@ -257,11 +258,11 @@ func universal(intel, apple []byte) []byte {
 }
 
 func (b *builder) macos() error {
-	intel, err := b.compile("darwin", "amd64", "")
+	intel, err := b.compile("darwin", "amd64")
 	if err != nil {
 		return err
 	}
-	apple, err := b.compile("darwin", "arm64", "")
+	apple, err := b.compile("darwin", "arm64")
 	if err != nil {
 		return err
 	}
@@ -295,7 +296,7 @@ func (b *builder) linux() error {
 		return err
 	}
 	for _, arch := range []string{"amd64", "arm64"} {
-		program, err := b.compile("linux", arch, "")
+		program, err := b.compile("linux", arch)
 		if err != nil {
 			return err
 		}

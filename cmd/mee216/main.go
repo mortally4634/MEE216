@@ -25,10 +25,7 @@ import (
 )
 
 // version is set by the release build.
-var version = "1.0.0"
-
-// windowed is "yes" in builds that have no console of their own.
-var windowed = ""
+var version = "1.1.0"
 
 const (
 	exitOK     = 0
@@ -88,8 +85,8 @@ func main() {
 		ctx: ctx, in: os.Stdin, out: os.Stdout, errOut: os.Stderr,
 		openBrowser: openBrowser, alert: func(string) {}, params: engine.Level.Params,
 	}
-	if windowed == "yes" {
-		e.alert = alert
+	if command, rest := classify(os.Args[1:]); !slices.Contains(rest, "--no-browser") && startedAsWindow(command) {
+		e.alert = alert // there is no terminal to print problems to
 	}
 	if fd := int(os.Stdin.Fd()); term.IsTerminal(fd) {
 		e.terminal = true
@@ -577,4 +574,10 @@ func printable(s string) string {
 		}
 		return r
 	}, s)
+}
+
+// windowOnly reports whether the program was started just to show its window,
+// given how many processes share its console (itself included).
+func windowOnly(consoleProcesses int, command string) bool {
+	return command == "app" && consoleProcesses <= 1
 }

@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"io"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -445,5 +446,33 @@ func TestCheckRecoveryKey(t *testing.T) {
 	}
 	if err := CheckRecoveryKey("MEE216-nonsense"); !errors.Is(err, ErrBadRecoveryKey) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+// Key derivation needs a lot of memory for a moment. It must not be held while
+// a file is processed, or afterwards.
+func TestKeyDerivationMemoryIsReleased(t *testing.T) {
+	big := KDFParams{Time: 1, MemoryKiB: 128 << 10, Threads: 4}
+	held := func() uint64 {
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		return (m.HeapSys - m.HeapReleased) >> 20
+	}
+	var out bytes.Buffer
+	w, err := NewWriter(context.Background(), &out, Options{Params: big, Password: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := held(); got > 48 {
+		t.Fatalf("%d MiB held after starting to lock", got)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewReader(context.Background(), bytes.NewReader(out.Bytes()), with("p")); err != nil {
+		t.Fatal(err)
+	}
+	if got := held(); got > 48 {
+		t.Fatalf("%d MiB held after starting to unlock", got)
 	}
 }

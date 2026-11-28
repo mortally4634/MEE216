@@ -1,6 +1,31 @@
 package main
 
-import "golang.org/x/sys/windows"
+import (
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+var (
+	kernel32              = windows.NewLazySystemDLL("kernel32.dll")
+	getConsoleProcessList = kernel32.NewProc("GetConsoleProcessList")
+	freeConsole           = kernel32.NewProc("FreeConsole")
+)
+
+// startedAsWindow reports whether the program was opened to show its window
+// rather than from a terminal. Current Windows then gives it no console, as the
+// manifest asks. Older Windows opens one, which is closed here.
+func startedAsWindow(command string) bool {
+	var ids [2]uint32
+	n, _, _ := getConsoleProcessList.Call(uintptr(unsafe.Pointer(&ids[0])), uintptr(len(ids)))
+	if !windowOnly(int(n), command) {
+		return false
+	}
+	if n == 1 {
+		_, _, _ = freeConsole.Call()
+	}
+	return true
+}
 
 func openBrowser(url string) error {
 	verb, err := windows.UTF16PtrFromString("open")

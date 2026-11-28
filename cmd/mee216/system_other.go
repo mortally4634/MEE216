@@ -39,3 +39,6 @@ func openBrowser(url string) error {
 }
 
 func alert(string) {}
+
+// startedAsWindow is not needed here: there is no way to show an alert.
+func startedAsWindow(string) bool { return false }

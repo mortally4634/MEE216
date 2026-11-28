@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"runtime/debug"
 	"strings"
 
 	"golang.org/x/crypto/argon2"
@@ -70,7 +71,13 @@ func passwordKey(password string, keyfileDigest, salt []byte, p KDFParams) []byt
 	in.Write(keyfileDigest)
 	defer clear(in.Bytes())
 	defer clear(pw)
-	return argon2.IDKey(in.Bytes(), salt, p.Time, p.MemoryKiB, p.Threads, 64)
+	key := argon2.IDKey(in.Bytes(), salt, p.Time, p.MemoryKiB, p.Threads, 64)
+	// Hand the working memory back now. Left alone it would stay occupied while
+	// the file is processed, and the next derivation would take as much again.
+	if p.MemoryKiB >= 64<<10 {
+		debug.FreeOSMemory()
+	}
+	return key
 }
 
 // KeyfileDigest reads a keyfile. Any non-empty file can serve as one.

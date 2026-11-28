@@ -44,8 +44,11 @@ layered ("paranoid") protection underneath, released for Windows, macOS and Linu
 
 Lock and unlock files and folders; drag and drop; built-in file picker; text
 messages; recovery key; keyfile; three protection levels; passphrase generator;
-strength meter; integrity check; change password; hide the original name; size
+strength advice; integrity check; change password; hide the original name; size
 padding; optional removal of originals after verification; progress and cancel;
-light and dark themes; command line; self-test.
+command line; self-test.
+
+The window is deliberately a plain HTML page with no styling: the browser's own
+controls, two files, and a size limit enforced by the tests.
 
 The cryptography and file format are specified in [FORMAT.md](FORMAT.md).

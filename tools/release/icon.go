@@ -9,8 +9,7 @@ import (
 	"math"
 )
 
-// The program icon, drawn from the same shapes as internal/app/web/icon.svg on
-// a 64 by 64 grid.
+// The program icon: a padlock, described on a 64 by 64 grid.
 
 var (
 	purple = color.NRGBA{0x49, 0x38, 0xd6, 0xff}

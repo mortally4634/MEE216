@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
+	"debug/buildinfo"
 	"debug/elf"
 	"debug/macho"
 	"debug/pe"
@@ -91,16 +92,42 @@ func TestRelease(t *testing.T) {
 		t.Skip("builds every release")
 	}
 	out := t.TempDir()
+	// Anything already in the output folder belongs to someone: an unpacked
+	// download, an older release, notes.
+	var theirs []string
+	for _, name := range []string{"notes.txt", "windows/mine.txt", "windows/unpacked/MEE216.exe",
+		"macos/MEE216-0.9.0-macos-universal.zip", "linux/deep/er/file"} {
+		p := filepath.Join(out, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("keep me"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		theirs = append(theirs, p)
+	}
 	if err := build("../..", out, "9.8.7"); err != nil {
 		t.Fatal(err)
+	}
+	for _, p := range theirs {
+		if b, err := os.ReadFile(p); err != nil || string(b) != "keep me" {
+			t.Errorf("the release build removed or changed %s: %v", p, err)
+		}
 	}
 
 	t.Run("windows", func(t *testing.T) {
 		for arch, machine := range map[string]uint16{"x64": pe.IMAGE_FILE_MACHINE_AMD64, "arm64": pe.IMAGE_FILE_MACHINE_ARM64} {
 			dir := "MEE216-9.8.7-windows-" + arch + "/"
 			files := unzip(t, filepath.Join(out, "windows", "MEE216-9.8.7-windows-"+arch+".zip"))
-			need(t, files, dir+"MEE216.exe", dir+"mee216-cli.exe", dir+"README.txt", dir+"LICENSE.txt", dir+"NOTICE.txt")
-			for name, subsystem := range map[string]uint16{"MEE216.exe": 2, "mee216-cli.exe": 3} {
+			need(t, files, dir+"MEE216.exe", dir+"README.txt", dir+"LICENSE.txt", dir+"NOTICE.txt")
+			if len(files) != 4 {
+				t.Fatalf("%d files; one program is enough", len(files))
+			}
+			if !bytes.Contains(files[dir+"MEE216.exe"].data, []byte("consoleAllocationPolicy")) {
+				t.Fatal("double-clicking would open a console window")
+			}
+			// A console program, so that the command line works.
+			for name, subsystem := range map[string]uint16{"MEE216.exe": 3} {
 				f, err := pe.NewFile(bytes.NewReader(files[dir+name].data))
 				if err != nil {
 					t.Fatal(err)
@@ -179,6 +206,33 @@ func TestRelease(t *testing.T) {
 			if _, err := png.Decode(bytes.NewReader(files[dir+"mee216.png"].data)); err != nil {
 				t.Fatal(err)
 			}
+		}
+	})
+
+	t.Run("lightweight", func(t *testing.T) {
+		for name, limit := range map[string]int64{
+			"windows/MEE216-9.8.7-windows-x64.zip":   3_100_000,
+			"windows/MEE216-9.8.7-windows-arm64.zip": 2_800_000,
+			"macos/MEE216-9.8.7-macos-universal.zip": 5_900_000,
+			"linux/MEE216-9.8.7-linux-x64.tar.gz":    3_000_000,
+			"linux/MEE216-9.8.7-linux-arm64.tar.gz":  2_700_000,
+		} {
+			st, err := os.Stat(filepath.Join(out, filepath.FromSlash(name)))
+			if err != nil || st.Size() > limit {
+				t.Errorf("%s: %v bytes, limit %d (%v)", name, st.Size(), limit, err)
+			}
+		}
+		files := untar(t, filepath.Join(out, "linux", "MEE216-9.8.7-linux-x64.tar.gz"))
+		info, err := buildinfo.Read(bytes.NewReader(files["MEE216-9.8.7-linux-x64/mee216"].data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for _, s := range info.Settings {
+			got[s.Key] = s.Value
+		}
+		if got["-tags"] != "nethttpomithttp2" || got["GOEXPERIMENT"] != "nojsonv2" {
+			t.Errorf("built with %v", got)
 		}
 	})
 

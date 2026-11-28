@@ -22,7 +22,8 @@ browser talks only to the program running on your own computer.
 
 Tips
   - Drag files onto MEE216.exe to open it with them already selected.
-  - mee216-cli.exe is the command line version. Run "mee216-cli.exe help".
+  - The same program works from the command line: run ".\MEE216.exe help" in
+    PowerShell. (On older Windows, double-clicking may flash a console window.)
 
 Remember
   - Nobody can reset your password. Without it, or your recovery key, locked

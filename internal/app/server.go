@@ -113,7 +113,7 @@ func (s *Server) routes() error {
 	files := http.FileServerFS(web)
 	s.mux.Handle("GET /", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch path.Clean(r.URL.Path) {
-		case "/", "/app.js", "/style.css", "/icon.svg":
+		case "/", "/app.js":
 			files.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
@@ -146,8 +146,8 @@ func (s *Server) routes() error {
 // ServeHTTP applies the checks that every request must pass.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
-	h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; "+
-		"img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
+	h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; img-src data:; "+
+		"connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("Referrer-Policy", "no-referrer")
