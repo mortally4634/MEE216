@@ -1,0 +1,9 @@
+# Built releases and programs
+/dist/
+*.exe
+/mee216
+*.test
+*.syso
+
+# Leftovers from interrupted work
+.mee216-partial-*

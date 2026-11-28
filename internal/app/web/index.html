@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MEE216</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <img src="/icon.svg" alt="" width="40" height="40">
+    <div>
+      <h1>MEE216</h1>
+      <p>16-layer encryption, on your own computer</p>
+    </div>
+  </div>
+  <div class="header-actions">
+    <button type="button" id="theme" class="quiet">Theme: auto</button>
+    <button type="button" id="quit" class="quiet">Quit</button>
+  </div>
+</header>
+
+<nav aria-label="Sections">
+  <button type="button" data-view="lock">Lock</button>
+  <button type="button" data-view="unlock">Unlock</button>
+  <button type="button" data-view="verify">Check</button>
+  <button type="button" data-view="passwd">Change password</button>
+  <button type="button" data-view="message">Message</button>
+  <button type="button" data-view="tools">Tools</button>
+  <button type="button" data-view="help">Help</button>
+</nav>
+
+<main>
+  <p id="notice" class="notice" role="status" hidden></p>
+
+  <section id="view-task" hidden>
+    <h2 id="task-title"></h2>
+    <p id="task-intro" class="intro"></p>
+
+    <form id="task-form" autocomplete="off" novalidate>
+      <fieldset id="task-fields">
+        <div class="card">
+          <h3><span class="step">1</span> Choose what to work on</h3>
+          <div id="dropzone" class="dropzone">
+            <button type="button" id="choose" class="primary">Choose from this computer</button>
+            <p id="drop-hint"></p>
+          </div>
+          <ul id="selection" class="selection" aria-live="polite"></ul>
+        </div>
+
+        <div class="card" data-show="unlock verify passwd">
+          <h3><span class="step">2</span> <span id="open-title">Enter the password</span></h3>
+          <p id="needs" class="notice" hidden></p>
+          <div id="open-password-row">
+            <label for="open-password">Password</label>
+            <div class="row">
+              <input id="open-password" type="password" spellcheck="false" autocapitalize="off">
+              <button type="button" data-reveal="open-password">Show</button>
+            </div>
+          </div>
+          <div id="open-recovery-row" hidden>
+            <label for="open-recovery">Recovery key</label>
+            <textarea id="open-recovery" rows="2" spellcheck="false" autocapitalize="characters" placeholder="MEE216-..."></textarea>
+          </div>
+          <label class="check"><input type="checkbox" id="use-recovery"> I forgot the password; use my recovery key</label>
+          <div id="open-keyfile-row">
+            <label for="open-keyfile">Keyfile <span class="optional">(only if one was used)</span></label>
+            <div class="row">
+              <input id="open-keyfile" type="text" readonly placeholder="No keyfile">
+              <button type="button" data-pick-keyfile="open-keyfile">Choose</button>
+              <button type="button" data-clear="open-keyfile">Clear</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" data-show="lock passwd">
+          <h3><span class="step" id="new-step">2</span> <span id="new-title">Create a password</span></h3>
+          <label for="new-password">Password</label>
+          <div class="row">
+            <input id="new-password" type="password" spellcheck="false" autocapitalize="off">
+            <button type="button" data-reveal="new-password new-confirm">Show</button>
+          </div>
+          <div class="strength" id="new-strength" data-score="none">
+            <div class="bars"><i></i><i></i><i></i><i></i><i></i></div>
+            <p aria-live="polite">Several random words make a password that is strong and easy to type.</p>
+          </div>
+          <label for="new-confirm">Type it again</label>
+          <input id="new-confirm" type="password" spellcheck="false" autocapitalize="off">
+          <div class="row wrap">
+            <button type="button" id="suggest">Suggest a strong passphrase</button>
+            <button type="button" id="copy-new" hidden>Copy it</button>
+          </div>
+          <label class="check"><input type="checkbox" id="want-recovery" checked> Also create a recovery key <span class="optional">(recommended: your way back in if you forget the password)</span></label>
+        </div>
+
+        <details class="card" id="options" data-show="lock unlock passwd">
+          <summary>More options</summary>
+          <div data-show="lock passwd">
+            <label for="level">Protection level</label>
+            <select id="level">
+              <option value="1">Standard: fast, strong (needs 256 MB of memory)</option>
+              <option value="2">High: slower to open and to attack (512 MB)</option>
+              <option value="3">Maximum: slowest to attack (1 GB)</option>
+            </select>
+            <label for="new-keyfile">Require a keyfile too <span class="optional">(a second thing needed to open)</span></label>
+            <div class="row wrap">
+              <input id="new-keyfile" type="text" readonly placeholder="No keyfile">
+              <button type="button" data-pick-keyfile="new-keyfile">Choose</button>
+              <button type="button" data-create-keyfile="new-keyfile">Create new</button>
+              <button type="button" data-clear="new-keyfile">Clear</button>
+            </div>
+          </div>
+          <div data-show="lock unlock">
+            <label for="dest">Save results in</label>
+            <div class="row">
+              <input id="dest" type="text" readonly>
+              <button type="button" id="choose-dest">Choose</button>
+              <button type="button" data-clear="dest">Default</button>
+            </div>
+          </div>
+          <div data-show="lock">
+            <label class="check"><input type="checkbox" id="hide-name"> Hide the file name <span class="optional">(the locked file gets a random name)</span></label>
+            <label class="check"><input type="checkbox" id="delete-originals"> Delete the originals after the locked copy has been checked</label>
+          </div>
+        </details>
+
+        <button type="submit" id="go" class="primary big"></button>
+      </fieldset>
+    </form>
+
+    <div id="run" class="card" hidden>
+      <p id="run-label" role="status"></p>
+      <progress id="run-bar" max="1000"></progress>
+      <div class="row spread">
+        <span id="run-detail"></span>
+        <button type="button" id="cancel">Cancel</button>
+      </div>
+    </div>
+
+    <div id="results" aria-live="polite"></div>
+  </section>
+
+  <section id="view-message" hidden>
+    <h2>Lock a message</h2>
+    <p class="intro">Turn text into a locked block you can paste into an email or chat. Share the password some other way, such as in person or by phone.</p>
+    <form id="message-form" autocomplete="off" novalidate>
+      <fieldset id="message-fields" class="card">
+        <div class="segmented" role="radiogroup" aria-label="Lock or unlock">
+          <label><input type="radio" name="message-op" value="lock" checked> <span>Lock</span></label>
+          <label><input type="radio" name="message-op" value="unlock"> <span>Unlock</span></label>
+        </div>
+        <label for="message-in" id="message-in-label">Your message</label>
+        <textarea id="message-in" rows="8"></textarea>
+        <label for="message-password">Password</label>
+        <div class="row">
+          <input id="message-password" type="password" spellcheck="false" autocapitalize="off">
+          <button type="button" data-reveal="message-password message-confirm">Show</button>
+        </div>
+        <div data-message="lock">
+          <label for="message-confirm">Type it again</label>
+          <input id="message-confirm" type="password" spellcheck="false" autocapitalize="off">
+          <label class="check"><input type="checkbox" id="message-recovery"> Also create a recovery key</label>
+        </div>
+        <div data-message="unlock" hidden>
+          <label class="check"><input type="checkbox" id="message-use-recovery"> The box above holds a recovery key, not a password</label>
+        </div>
+        <button type="submit" id="message-go" class="primary big">Lock message</button>
+      </fieldset>
+    </form>
+    <div id="message-result" class="card" hidden>
+      <label for="message-out" id="message-out-label">Result</label>
+      <textarea id="message-out" rows="10" readonly></textarea>
+      <div class="row wrap">
+        <button type="button" id="message-copy" class="primary">Copy</button>
+        <button type="button" id="message-save">Save as a file</button>
+        <button type="button" id="message-clear">Clear everything</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="view-tools" hidden>
+    <h2>Tools</h2>
+    <div class="card">
+      <h3>Password generator</h3>
+      <div class="row wrap">
+        <select id="gen-kind" aria-label="Kind of password">
+          <option value="words">Random words (easy to type)</option>
+          <option value="random">Random characters</option>
+        </select>
+        <label for="gen-length" class="inline">Length</label>
+        <input id="gen-length" type="number" min="4" max="128" value="6">
+        <button type="button" id="gen" class="primary">Generate</button>
+      </div>
+      <div class="row">
+        <input id="gen-out" type="text" readonly aria-label="Generated password">
+        <button type="button" id="gen-copy">Copy</button>
+      </div>
+      <p id="gen-note" class="optional"></p>
+    </div>
+    <div class="card">
+      <h3>Keyfile</h3>
+      <p>A keyfile is a small file of random data. Files that require it open only when you have both the password and the keyfile. Keep a backup, for example on a USB stick.</p>
+      <button type="button" data-create-keyfile="">Create a keyfile</button>
+    </div>
+    <div class="card">
+      <h3>Self-test</h3>
+      <p>Checks that this copy of MEE216 locks, unlocks and detects tampering correctly on this computer.</p>
+      <button type="button" id="selftest">Run self-test</button>
+      <p id="selftest-result" role="status"></p>
+    </div>
+  </section>
+
+  <section id="view-help" hidden>
+    <h2>Help</h2>
+    <div class="card">
+      <h3>The three things to remember</h3>
+      <ol>
+        <li><strong>Nobody can reset your password.</strong> Not even the makers of MEE216. Without the password or your recovery key, locked files stay locked forever.</li>
+        <li><strong>A long password matters most.</strong> Six random words are far safer than a short, complicated one.</li>
+        <li><strong>Keep backups.</strong> Encryption protects against reading, not against loss. A damaged locked file will not open.</li>
+      </ol>
+    </div>
+    <div class="card">
+      <h3>Dragging files, or choosing them?</h3>
+      <p><strong>Choose from this computer</strong> works on files and whole folders where they are, and saves results next to them.</p>
+      <p><strong>Drag and drop</strong> works on single files. Your browser does not reveal where they came from, so results are saved in your Downloads folder, and the originals are left alone.</p>
+    </div>
+    <div class="card">
+      <h3>How your data is protected</h3>
+      <p>Your password is strengthened with Argon2id, which makes every guess slow and memory-hungry. Your data is then encrypted 16 times, one layer inside another, each layer with its own key. Every layer also detects any change to the file.</p>
+      <ol id="layers" class="layers"></ol>
+    </div>
+    <div class="card">
+      <h3>What MEE216 cannot do</h3>
+      <ul>
+        <li>It cannot protect a computer that already has spyware. Such software can record your password as you type it.</li>
+        <li>It cannot save a weak or reused password. Layers do not help if the password is guessed.</li>
+        <li>It hides contents and names inside the locked file, but not that a file exists, nor roughly how big it is.</li>
+        <li>Deleting originals cannot guarantee that no trace remains on the disk, especially on solid-state drives, or in backups and cloud sync.</li>
+        <li>No software is "uncrackable", and MEE216 has not yet had an independent security audit.</li>
+      </ul>
+    </div>
+    <p class="optional">MEE216 <span id="version"></span>. Open source under the MIT licence. This window talks only to the program on your computer; nothing is sent over the internet.</p>
+  </section>
+</main>
+
+<dialog id="picker" aria-labelledby="picker-title">
+  <h3 id="picker-title"></h3>
+  <div class="row">
+    <button type="button" id="picker-up">Up</button>
+    <input id="picker-path" type="text" spellcheck="false" aria-label="Folder">
+    <button type="button" id="picker-go">Go</button>
+  </div>
+  <div class="picker-body">
+    <ul id="picker-places" aria-label="Places"></ul>
+    <ul id="picker-list" aria-label="Contents"></ul>
+  </div>
+  <p id="picker-error" class="error" role="alert"></p>
+  <div id="picker-name-row" class="row" hidden>
+    <label for="picker-name" class="inline">New file name</label>
+    <input id="picker-name" type="text" spellcheck="false">
+  </div>
+  <div class="row spread">
+    <label class="check"><input type="checkbox" id="picker-hidden"> Show hidden files</label>
+    <div class="row">
+      <button type="button" id="picker-cancel">Cancel</button>
+      <button type="button" id="picker-ok" class="primary"></button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="recovery" aria-labelledby="recovery-title">
+  <h3 id="recovery-title">Save your recovery key now</h3>
+  <p>This is shown <strong>only once</strong>. It opens these items if you forget the password. Anyone who has it can open them too, so keep it private and away from the locked files.</p>
+  <output id="recovery-key"></output>
+  <div class="row wrap">
+    <button type="button" id="recovery-copy">Copy</button>
+    <button type="button" id="recovery-save">Save as a text file</button>
+    <button type="button" id="recovery-print">Print</button>
+  </div>
+  <label class="check"><input type="checkbox" id="recovery-saved"> I have saved it somewhere safe</label>
+  <button type="button" id="recovery-done" class="primary" disabled>Done</button>
+</dialog>
+
+<dialog id="confirm" aria-labelledby="confirm-title">
+  <h3 id="confirm-title"></h3>
+  <p id="confirm-text"></p>
+  <div class="row end">
+    <button type="button" id="confirm-no">Go back</button>
+    <button type="button" id="confirm-yes" class="primary"></button>
+  </div>
+</dialog>
+
+<div id="print-sheet" aria-hidden="true">
+  <h1>MEE216 recovery key</h1>
+  <p id="print-key"></p>
+  <p id="print-date"></p>
+  <p>Keep this private. Anyone who has this key can open the items it was made for.</p>
+</div>
+
+<div id="gone" class="gone" hidden>
+  <div class="card">
+    <h2 id="gone-title">MEE216 is not running</h2>
+    <p id="gone-text">Start MEE216 again to continue. You can close this tab.</p>
+  </div>
+</div>
+</body>
+</html>
