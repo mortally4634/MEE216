@@ -102,4 +102,6 @@ Design notes are in [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Licence
 
-[MIT](LICENSE). Third-party notices are in [NOTICE.md](NOTICE.md).
+[Apache License 2.0](LICENSE). The copyright notice and third-party notices are
+in [NOTICE.md](NOTICE.md). Releases 1.0.0 and 1.1.0 were published under the MIT
+License.

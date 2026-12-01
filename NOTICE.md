@@ -1,6 +1,11 @@
-# Third-party notices
+# Notices
 
-MEE216 is MIT licensed (see [LICENSE](LICENSE)). It includes the following.
+MEE216
+Copyright 2026 mortally4634
+
+Licensed under the Apache License, Version 2.0 (see [LICENSE](LICENSE)).
+
+MEE216 includes the following third-party material, under its own terms.
 
 ## EFF large word list
 
