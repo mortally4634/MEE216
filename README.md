@@ -102,6 +102,7 @@ Design notes are in [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Licence
 
-[Apache License 2.0](LICENSE). The copyright notice and third-party notices are
-in [NOTICE.md](NOTICE.md). Releases 1.0.0 and 1.1.0 were published under the MIT
-License.
+[GNU AGPL v3 or later, with the HWABAG License Modifier](LICENSE). The modifier
+requires [HWABAG.png](HWABAG.png) to stay at the top level. The copyright notice
+and third-party notices are in [NOTICE.md](NOTICE.md). Releases 1.0.0 and 1.1.0
+were published under the MIT License.

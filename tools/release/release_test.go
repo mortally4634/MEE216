@@ -1,3 +1,26 @@
+// This file is part of "MEE216"
+//
+// Copyright (C) 2026 mortally4634
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published
+// by the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version, with the HWABAG License Modifier applied.
+//
+// The HWABAG License Modifier requires the inclusion of an additional image (HWABAG.png)
+// in the top level this software's directory tree. This content is clearly
+// separable from functional elements and does not restrict user freedoms.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// Modifier text is available in LICENSE file provided with this software
+
 package main
 
 import (
@@ -119,8 +142,8 @@ func TestRelease(t *testing.T) {
 		for arch, machine := range map[string]uint16{"x64": pe.IMAGE_FILE_MACHINE_AMD64, "arm64": pe.IMAGE_FILE_MACHINE_ARM64} {
 			dir := "MEE216-9.8.7-windows-" + arch + "/"
 			files := unzip(t, filepath.Join(out, "windows", "MEE216-9.8.7-windows-"+arch+".zip"))
-			need(t, files, dir+"MEE216.exe", dir+"README.txt", dir+"LICENSE.txt", dir+"NOTICE.txt")
-			if len(files) != 4 {
+			need(t, files, dir+"MEE216.exe", dir+"README.txt", dir+"LICENSE.txt", dir+"NOTICE.txt", dir+"HWABAG.png")
+			if len(files) != 5 {
 				t.Fatalf("%d files; one program is enough", len(files))
 			}
 			if !bytes.Contains(files[dir+"MEE216.exe"].data, []byte("consoleAllocationPolicy")) {
@@ -149,7 +172,7 @@ func TestRelease(t *testing.T) {
 	t.Run("macos", func(t *testing.T) {
 		files := unzip(t, filepath.Join(out, "macos", "MEE216-9.8.7-macos-universal.zip"))
 		const app = "MEE216.app/Contents/"
-		need(t, files, app+"MacOS/MEE216", app+"Info.plist", app+"Resources/MEE216.icns", "README.txt", "LICENSE.txt", "NOTICE.txt")
+		need(t, files, app+"MacOS/MEE216", app+"Info.plist", app+"Resources/MEE216.icns", "README.txt", "LICENSE.txt", "NOTICE.txt", "HWABAG.png")
 		if files[app+"MacOS/MEE216"].mode&0o111 == 0 {
 			t.Fatal("program is not executable")
 		}
@@ -185,7 +208,7 @@ func TestRelease(t *testing.T) {
 		for arch, machine := range map[string]elf.Machine{"x64": elf.EM_X86_64, "arm64": elf.EM_AARCH64} {
 			dir := "MEE216-9.8.7-linux-" + arch + "/"
 			files := untar(t, filepath.Join(out, "linux", "MEE216-9.8.7-linux-"+arch+".tar.gz"))
-			need(t, files, dir+"mee216", dir+"install.sh", dir+"mee216.png", dir+"README.txt", dir+"LICENSE.txt", dir+"NOTICE.txt")
+			need(t, files, dir+"mee216", dir+"install.sh", dir+"mee216.png", dir+"README.txt", dir+"LICENSE.txt", dir+"NOTICE.txt", dir+"HWABAG.png")
 			for _, n := range []string{"mee216", "install.sh"} {
 				if files[dir+n].mode&0o111 == 0 {
 					t.Fatalf("%s is not executable", n)

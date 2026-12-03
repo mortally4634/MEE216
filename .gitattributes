@@ -11,3 +11,5 @@
 *.txt text eol=lf
 *.md text eol=lf
 *.plist text eol=lf
+LICENSE text eol=lf
+*.png binary

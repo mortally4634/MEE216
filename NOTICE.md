@@ -3,7 +3,10 @@
 MEE216
 Copyright 2026 mortally4634
 
-Licensed under the Apache License, Version 2.0 (see [LICENSE](LICENSE)).
+Licensed under the GNU Affero General Public License, version 3 or (at your
+option) any later version, with the HWABAG License Modifier (see
+[LICENSE](LICENSE)). The modifier requires `HWABAG.png` to be included at the top
+level.
 
 MEE216 includes the following third-party material, under its own terms.
 

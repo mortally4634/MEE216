@@ -1,3 +1,5 @@
+// Copyright 2026 mortally4634. SPDX-License-Identifier: AGPL-3.0-or-later (HWABAG modifier, see LICENSE)
+
 "use strict";
 
 const $ = (id) => document.getElementById(id);
